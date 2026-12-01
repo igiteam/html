@@ -28,6 +28,7 @@
 
 <!-- Favicons & iOS Home Screen -->
 <link rel="icon" href="https://raw.githubusercontent.com/igiteam/htmlpreview/refs/heads/master/htmlpreview.png">
+<link rel="shortcut icon" href="https://raw.githubusercontent.com/igiteam/htmlpreview/refs/heads/master/htmlpreview.png">
 <link rel="apple-touch-icon" href="https://raw.githubusercontent.com/igiteam/htmlpreview/refs/heads/master/htmlpreview.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -237,7 +238,6 @@
       if (resolved) window.open(resolved, '_blank', 'noopener,noreferrer');
     });
 
-    // Convert raw.githubusercontent.com URLs to uncached GitHub Contents API URLs
     var toUncachedUrl = function (u) {
       var clean = u.split('#')[0].split('?')[0];
       var m = clean.match(/^https?:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/i);
@@ -266,7 +266,6 @@
     var fetchUncached = function (targetUrl) {
       var info = toUncachedUrl(targetUrl);
 
-      // 1. Try uncached GitHub REST API first (bypasses Fastly's 5-20 min CDN cache)
       if (info.isGitHubApi && info.apiUrl) {
         return fetch(info.apiUrl, {
           cache: 'no-store',
@@ -275,7 +274,6 @@
           if (!res.ok) throw new Error('GitHub API status ' + res.status);
           return res.text();
         }).catch(function () {
-          // Fall back to raw URL + proxy if rate-limited (60 req/hr unauthenticated)
           return fetchDirectOrProxy(info.fallbackUrl, 0);
         });
       }
@@ -384,85 +382,218 @@
       });
     };
 
+    var ICON_RELS = {
+      'icon': true,
+      'shortcut': true,
+      'apple-touch-icon': true,
+      'apple-touch-icon-precomposed': true,
+      'mask-icon': true
+    };
+
+    var hasIconRel = function (relValue) {
+      if (!relValue) return false;
+      var parts = relValue.toLowerCase().trim().split(/\s+/);
+      for (var i = 0; i < parts.length; i++) {
+        if (ICON_RELS[parts[i]]) return true;
+      }
+      return false;
+    };
+
+    var resolveAgainstTarget = function (rawHref) {
+      if (!rawHref) return '';
+      var trimmed = rawHref.trim();
+      if (/^(data:|blob:)/i.test(trimmed)) return trimmed;
+      try {
+        return new URL(trimmed, url).href;
+      } catch (e) {
+        return trimmed;
+      }
+    };
+
+    var withCacheBuster = function (resolvedHref) {
+      if (!resolvedHref || /^(data:|blob:)/i.test(resolvedHref)) return resolvedHref;
+      var sep = resolvedHref.indexOf('?') > -1 ? '&' : '?';
+      return resolvedHref + sep + '_cb=' + Date.now();
+    };
+
     var readLoadedMetadata = function (html) {
       var parsed = new DOMParser().parseFromString(html, 'text/html');
       var metadata = {
-        title: parsed.title || '',
+        title: (parsed.title || '').trim(),
         metas: [],
         icons: []
       };
 
-      var metaNodes = parsed.head ? parsed.head.querySelectorAll('meta') : [];
+      var metaNodes = parsed.querySelectorAll('meta');
       for (var m = 0; m < metaNodes.length; m++) {
         metadata.metas.push(metaNodes[m].cloneNode(true));
       }
 
-      var linkNodes = parsed.head ? parsed.head.querySelectorAll('link[rel]') : [];
+      var linkNodes = parsed.querySelectorAll('link[rel]');
       for (var l = 0; l < linkNodes.length; l++) {
-        var rel = (linkNodes[l].getAttribute('rel') || '').toLowerCase().split(/\s+/);
-        if (rel.indexOf('icon') !== -1 ||
-          rel.indexOf('apple-touch-icon') !== -1 ||
-          rel.indexOf('apple-touch-icon-precomposed') !== -1 ||
-          rel.indexOf('mask-icon') !== -1) {
+        if (hasIconRel(linkNodes[l].getAttribute('rel'))) {
           metadata.icons.push(linkNodes[l].cloneNode(true));
         }
       }
       return metadata;
     };
 
+    var injectIconsAggressively = function (icons, cacheBust) {
+      var head = document.head || document.documentElement;
+      if (!head) return;
+
+      // 1. Nuke every existing icon/shortcut/apple/mask link so stale ones never win
+      var existingLinks = Array.prototype.slice.call(head.querySelectorAll('link[rel]'));
+      for (var k = 0; k < existingLinks.length; k++) {
+        if (hasIconRel(existingLinks[k].getAttribute('rel'))) {
+          existingLinks[k].parentNode.removeChild(existingLinks[k]);
+        }
+      }
+
+      if (!icons || !icons.length) return;
+
+      // 2. Build fresh icon elements with resolved & cache-busted URLs
+      var created = [];
+      for (var n = 0; n < icons.length; n++) {
+        var srcIcon = icons[n];
+        var rawHref = srcIcon.getAttribute('href');
+        if (!rawHref) continue;
+
+        var resolved = resolveAgainstTarget(rawHref);
+        var finalHref = cacheBust ? withCacheBuster(resolved) : resolved;
+
+        var link = document.createElement('link');
+        for (var a = 0; a < srcIcon.attributes.length; a++) {
+          var attr = srcIcon.attributes[a];
+          if (attr.name.toLowerCase() !== 'href') {
+            link.setAttribute(attr.name, attr.value);
+          }
+        }
+        link.setAttribute('href', finalHref);
+        head.appendChild(link);
+        created.push(link);
+
+        // If the page only specified rel="icon", also add rel="shortcut icon" for older/stubborn UAs
+        var relLower = (srcIcon.getAttribute('rel') || '').toLowerCase();
+        if (relLower === 'icon') {
+          var shortcutLink = link.cloneNode(true);
+          shortcutLink.setAttribute('rel', 'shortcut icon');
+          head.appendChild(shortcutLink);
+          created.push(shortcutLink);
+        }
+      }
+
+      // 3. Force browser re-evaluation after paint/script settle
+      setTimeout(function () {
+        if (!document.head) return;
+        for (var i = 0; i < created.length; i++) {
+          var el = created[i];
+          if (el.parentNode) el.parentNode.removeChild(el);
+          var refreshed = el.cloneNode(true);
+          var currentHref = refreshed.getAttribute('href') || '';
+          if (currentHref && !/^(data:|blob:)/i.test(currentHref)) {
+            var baseHref = currentHref.split(/[?&]_cb=/)[0];
+            refreshed.setAttribute('href', withCacheBuster(baseHref));
+          }
+          document.head.appendChild(refreshed);
+        }
+      }, 120);
+    };
+
     var applyLoadedMetadata = function (metadata) {
       if (!metadata) return;
+      var head = document.head || document.documentElement;
+      if (!head) return;
 
-      if (metadata.title) document.title = metadata.title;
+      // Title (aggressive)
+      if (metadata.title) {
+        document.title = metadata.title;
+        var titleEls = head.querySelectorAll('title');
+        if (titleEls.length) {
+          titleEls[0].textContent = metadata.title;
+          for (var t = 1; t < titleEls.length; t++) {
+            titleEls[t].parentNode.removeChild(titleEls[t]);
+          }
+        } else {
+          var titleEl = document.createElement('title');
+          titleEl.textContent = metadata.title;
+          head.appendChild(titleEl);
+        }
+      }
+
+      // Meta tags (case-insensitive key & value matching, replacing duplicates)
+      var keyPriority = ['property', 'name', 'http-equiv', 'itemprop'];
+      var existingMetas = Array.prototype.slice.call(head.querySelectorAll('meta'));
 
       for (var i = 0; i < metadata.metas.length; i++) {
         var sourceMeta = metadata.metas[i];
-        var keyAttr = sourceMeta.hasAttribute('property') ? 'property' :
-          (sourceMeta.hasAttribute('name') ? 'name' :
-          (sourceMeta.hasAttribute('http-equiv') ? 'http-equiv' :
-          (sourceMeta.hasAttribute('itemprop') ? 'itemprop' : '')));
 
-        if (!keyAttr) {
-          (document.head || document.documentElement).appendChild(sourceMeta.cloneNode(true));
+        // Skip charset/viewport if already set cleanly, or replace if present
+        var matchedKey = '';
+        for (var kp = 0; kp < keyPriority.length; kp++) {
+          if (sourceMeta.hasAttribute(keyPriority[kp])) {
+            matchedKey = keyPriority[kp];
+            break;
+          }
+        }
+
+        var freshMeta = document.createElement('meta');
+        for (var a = 0; a < sourceMeta.attributes.length; a++) {
+          freshMeta.setAttribute(sourceMeta.attributes[a].name, sourceMeta.attributes[a].value);
+        }
+
+        if (!matchedKey) {
+          if (sourceMeta.hasAttribute('charset')) {
+            for (var c = existingMetas.length - 1; c >= 0; c--) {
+              if (existingMetas[c].hasAttribute('charset')) {
+                if (existingMetas[c].parentNode) existingMetas[c].parentNode.removeChild(existingMetas[c]);
+                existingMetas.splice(c, 1);
+              }
+            }
+          }
+          head.appendChild(freshMeta);
+          existingMetas.push(freshMeta);
           continue;
         }
 
-        var keyValue = sourceMeta.getAttribute(keyAttr);
-        var existing = document.head ? document.head.querySelectorAll('meta[' + keyAttr + ']') : [];
-        var match = null;
-        for (var j = 0; j < existing.length; j++) {
-          if (existing[j].getAttribute(keyAttr) === keyValue) {
-            if (!match) match = existing[j];
-            else existing[j].parentNode.removeChild(existing[j]);
+        var targetVal = (sourceMeta.getAttribute(matchedKey) || '').trim().toLowerCase();
+        var targetMedia = (sourceMeta.getAttribute('media') || '').trim().toLowerCase();
+        var replaced = false;
+
+        for (var j = existingMetas.length - 1; j >= 0; j--) {
+          var cur = existingMetas[j];
+          if (!cur.hasAttribute(matchedKey)) continue;
+          var curVal = (cur.getAttribute(matchedKey) || '').trim().toLowerCase();
+          var curMedia = (cur.getAttribute('media') || '').trim().toLowerCase();
+
+          if (curVal === targetVal && curMedia === targetMedia) {
+            if (!replaced) {
+              if (cur.parentNode) cur.parentNode.replaceChild(freshMeta, cur);
+              else head.appendChild(freshMeta);
+              existingMetas[j] = freshMeta;
+              replaced = true;
+            } else {
+              if (cur.parentNode) cur.parentNode.removeChild(cur);
+              existingMetas.splice(j, 1);
+            }
           }
         }
-        if (match) {
-          match.parentNode.replaceChild(sourceMeta.cloneNode(true), match);
-        } else if (document.head) {
-          document.head.appendChild(sourceMeta.cloneNode(true));
+
+        if (!replaced) {
+          head.appendChild(freshMeta);
+          existingMetas.push(freshMeta);
         }
       }
 
-      var currentLinks = document.head ? document.head.querySelectorAll('link[rel]') : [];
-      for (var k = currentLinks.length - 1; k >= 0; k--) {
-        var currentRel = (currentLinks[k].getAttribute('rel') || '').toLowerCase().split(/\s+/);
-        if (currentRel.indexOf('icon') !== -1 ||
-          currentRel.indexOf('apple-touch-icon') !== -1 ||
-          currentRel.indexOf('apple-touch-icon-precomposed') !== -1 ||
-          currentRel.indexOf('mask-icon') !== -1) {
-          currentLinks[k].parentNode.removeChild(currentLinks[k]);
-        }
-      }
+      // Favicons (aggressive)
+      injectIconsAggressively(metadata.icons, true);
 
-      for (var n = 0; n < metadata.icons.length; n++) {
-        var icon = metadata.icons[n].cloneNode(true);
-        var iconHref = icon.getAttribute('href');
-        if (iconHref) {
-          try { icon.href = new URL(iconHref, url).href; }
-          catch (e) { icon.href = iconHref; }
+      // Re-assert title & meta after deferred scripts finish
+      setTimeout(function () {
+        if (metadata.title && document.title !== metadata.title) {
+          document.title = metadata.title;
         }
-        if (document.head) document.head.appendChild(icon);
-      }
+      }, 250);
     };
 
     var extractAndNeutralizeScripts = function (html) {
@@ -484,12 +615,22 @@
         sc.textContent = '';
       });
 
-      var serializer = new XMLSerializer();
-      var serialized = doc.doctype
-        ? '<!DOCTYPE ' + doc.doctype.name + '>\n' + serializer.serializeToString(doc.documentElement)
-        : serializer.serializeToString(doc.documentElement);
+      var hasDoctype = /<!doctype\s+html/i.test(html);
+      var serialized = (hasDoctype ? '<!DOCTYPE html>\n' : '') + doc.documentElement.outerHTML;
 
       return { html: serialized, scripts: queue };
+    };
+
+    var getDirectoryBase = function (fileUrl) {
+      try {
+        var u = new URL(fileUrl);
+        u.search = '';
+        u.hash = '';
+        u.pathname = u.pathname.replace(/[^/]*$/, '');
+        return u.href;
+      } catch (e) {
+        return fileUrl;
+      }
     };
 
     var loadHTML = function (data) {
@@ -497,11 +638,12 @@
       var loadedMetadata = readLoadedMetadata(data);
       var extracted = extractAndNeutralizeScripts(data);
       var outputHtml = extracted.html;
+      var baseHref = getDirectoryBase(url);
 
       if (/<head[^>]*>/i.test(outputHtml)) {
-        outputHtml = outputHtml.replace(/<head([^>]*)>/i, '<head$1><base href="' + url + '">');
+        outputHtml = outputHtml.replace(/<head([^>]*)>/i, '<head$1><base href="' + baseHref + '">');
       } else {
-        outputHtml = '<head><base href="' + url + '"></head>' + outputHtml;
+        outputHtml = '<head><base href="' + baseHref + '"></head>' + outputHtml;
       }
 
       setTimeout(function () {
