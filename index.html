@@ -6,24 +6,24 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>GitHub, BitBucket &amp; Google Drive HTML Preview</title>
+<title>GitHub &amp; BitBucket HTML Preview</title>
 
 <!-- General & Color Scheme -->
-<meta name="description" content="Preview HTML files hosted on GitHub, BitBucket, and Google Drive directly in the browser with live asset rewriting and cache-busting.">
+<meta name="description" content="Preview HTML files hosted on GitHub and BitBucket directly in the browser with live asset rewriting and cache-busting.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)">
 
 <!-- Open Graph -->
 <meta property="og:type" content="website">
-<meta property="og:title" content="GitHub, BitBucket &amp; Google Drive HTML Preview">
-<meta property="og:description" content="Preview HTML files hosted on GitHub, BitBucket, and Google Drive directly in the browser with live asset rewriting and cache-busting.">
+<meta property="og:title" content="GitHub &amp; BitBucket HTML Preview">
+<meta property="og:description" content="Preview HTML files hosted on GitHub and BitBucket directly in the browser with live asset rewriting and cache-busting.">
 <meta property="og:image" content="https://raw.githubusercontent.com/igiteam/htmlpreview/refs/heads/master/htmlpreview.png">
 
 <!-- Twitter / X -->
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="GitHub, BitBucket &amp; Google Drive HTML Preview">
-<meta name="twitter:description" content="Preview HTML files hosted on GitHub, BitBucket, and Google Drive directly in the browser with live asset rewriting and cache-busting.">
+<meta name="twitter:title" content="GitHub &amp; BitBucket HTML Preview">
+<meta name="twitter:description" content="Preview HTML files hosted on GitHub and BitBucket directly in the browser with live asset rewriting and cache-busting.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/igiteam/htmlpreview/refs/heads/master/htmlpreview.png">
 
 <!-- Favicons & iOS Home Screen -->
@@ -142,25 +142,25 @@
 </head>
 <body>
   <form id="bar">
-    <input id="file" type="text" placeholder="https://github.com/user/repo/blob/master/index.html or Google Drive file link" autocomplete="url" spellcheck="false" autofocus>
+    <input id="file" type="text" placeholder="https://github.com/user/repo/blob/master/index.html" autocomplete="url" spellcheck="false" autofocus>
     <button id="preview-btn" type="submit">Preview</button>
     <button id="raw-btn" type="button" disabled>Open Raw</button>
   </form>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="error" role="alert"></div>
-  <div id="preview-note">Renders raw GitHub, BitBucket &amp; public Google Drive HTML files directly in the page with live asset rewriting and cache-busting.</div>
+  <div id="preview-note">Renders raw GitHub &amp; BitBucket HTML files directly in the page with live asset rewriting and cache-busting.</div>
 
   <main id="guide">
-    <h1>GitHub, BitBucket &amp; Google Drive HTML Preview</h1>
-    <p>Paste a GitHub, raw.githubusercontent.com, BitBucket, or public Google Drive HTML file URL above and press <strong>Preview</strong>.</p>
+    <h1>GitHub &amp; BitBucket HTML Preview</h1>
+    <p>Paste a GitHub, raw.githubusercontent.com, or BitBucket HTML file URL above and press <strong>Preview</strong>.</p>
     <div class="example-box">
       <div>
         <span class="example-label">Prepend to URL:</span>
         <code><strong>http://html.macosxjs.com/?</strong>https://github.com/twbs/bootstrap/blob/gh-pages/2.3.2/index.html</code>
       </div>
       <div>
-        <span class="example-label">Google Drive public file URL:</span>
-        <code><strong>http://html.macosxjs.com/?</strong>https://drive.google.com/file/d/FILE_ID/view</code>
+        <span class="example-label">Query parameter form:</span>
+        <code><strong>http://html.macosxjs.com/?url=</strong>https://github.com/twbs/bootstrap/blob/gh-pages/2.3.2/index.html</code>
       </div>
     </div>
   </main>
@@ -197,18 +197,6 @@
       errorEl.classList.remove('show');
     }
 
-    var extractGoogleDriveId = function (u) {
-      if (!u) return '';
-      var m = u.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i) ||
-              u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([a-zA-Z0-9_-]+)/i) ||
-              u.match(/drive\.usercontent\.google\.com\/download\?(?:[^#]*&)?id=([a-zA-Z0-9_-]+)/i);
-      return m ? m[1] : '';
-    };
-
-    var isGoogleDriveUrl = function (u) {
-      return Boolean(extractGoogleDriveId(u));
-    };
-
     var isRepoSourceUrl = function (u) {
       return /\/\/raw\.githubusercontent\.com\//i.test(u) || /\/\/bitbucket\.org\//i.test(u);
     };
@@ -217,12 +205,6 @@
       var q = (raw || '').trim();
       if (!q) return '';
       if (!/^https?:\/\//i.test(q)) q = 'https://' + q;
-
-      var driveId = extractGoogleDriveId(q);
-      if (driveId) {
-        return 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(driveId) + '&export=download';
-      }
-
       q = q.replace(/\/\/github\.com/i, '//raw.githubusercontent.com').replace(/\/blob\//, '/');
       return q;
     };
@@ -264,17 +246,14 @@
         return {
           apiUrl: 'https://api.github.com/repos/' + owner + '/' + repo + '/contents/' + path + '?ref=' + encodeURIComponent(branch) + '&_cb=' + Date.now(),
           fallbackUrl: clean + '?_cb=' + Date.now(),
-          isGitHubApi: true,
-          isDrive: false
+          isGitHubApi: true
         };
       }
-      var isDrive = isGoogleDriveUrl(u);
       var sep = u.indexOf('?') > -1 ? '&' : '?';
       return {
         apiUrl: null,
         fallbackUrl: u + sep + '_cb=' + Date.now(),
-        isGitHubApi: false,
-        isDrive: isDrive
+        isGitHubApi: false
       };
     };
 
@@ -299,20 +278,12 @@
         });
       }
 
-      // Google Drive blocks browser CORS directly; start directly on proxy (index 1)
-      var startProxyIndex = info.isDrive ? 1 : 0;
-      return fetchDirectOrProxy(info.fallbackUrl, startProxyIndex).then(function (text) {
-        if (info.isDrive && /accounts\.google\.com\/ServiceLogin/i.test(text)) {
-          throw new Error('Google Drive file is private. Set sharing to "Anyone with the link" (Viewer).');
-        }
-        return text;
-      });
+      return fetchDirectOrProxy(info.fallbackUrl, 0);
     };
 
     var fetchDirectOrProxy = function (targetUrl, i) {
       var proxy = ['', 'https://api.codetabs.com/v1/proxy/?quest='];
-      var reqUrl = proxy[i] ? proxy[i] + encodeURIComponent(targetUrl) : targetUrl;
-      return fetch(reqUrl, { cache: 'no-store' }).then(function (res) {
+      return fetch(proxy[i] + targetUrl, { cache: 'no-store' }).then(function (res) {
         if (!res.ok) throw new Error('Cannot load ' + targetUrl + ': ' + res.status + ' ' + res.statusText);
         return res.text();
       }).catch(function (error) {
@@ -372,7 +343,7 @@
         src = frames[i].getAttribute('src') || '';
         var resolvedFrame = src;
         try { resolvedFrame = new URL(src, url).href; } catch (e) {}
-        if (isRepoSourceUrl(resolvedFrame) || isGoogleDriveUrl(resolvedFrame)) {
+        if (isRepoSourceUrl(resolvedFrame)) {
           frames[i].src = '//' + location.hostname + location.pathname + '?' + encodeURIComponent(resolvedFrame);
         }
       }
@@ -383,7 +354,7 @@
         if (!href || href.charAt(0) === '#') continue;
         var resolvedHref = href;
         try { resolvedHref = new URL(href, url).href; } catch (e) {}
-        if ((isRepoSourceUrl(resolvedHref) && /\.(html?|htm)(\?|#|$)/i.test(resolvedHref)) || isGoogleDriveUrl(resolvedHref)) {
+        if (isRepoSourceUrl(resolvedHref) && /\.(html?|htm)(\?|#|$)/i.test(resolvedHref)) {
           anchors[i].href = '//' + location.hostname + location.pathname + '?' + encodeURIComponent(resolvedHref);
         }
       }
@@ -471,6 +442,7 @@
       var head = document.head || document.documentElement;
       if (!head) return;
 
+      // 1. Nuke every existing icon/shortcut/apple/mask link so stale ones never win
       var existingLinks = Array.prototype.slice.call(head.querySelectorAll('link[rel]'));
       for (var k = 0; k < existingLinks.length; k++) {
         if (hasIconRel(existingLinks[k].getAttribute('rel'))) {
@@ -480,6 +452,7 @@
 
       if (!icons || !icons.length) return;
 
+      // 2. Build fresh icon elements with resolved & cache-busted URLs
       var created = [];
       for (var n = 0; n < icons.length; n++) {
         var srcIcon = icons[n];
@@ -500,6 +473,7 @@
         head.appendChild(link);
         created.push(link);
 
+        // If the page only specified rel="icon", also add rel="shortcut icon" for older/stubborn UAs
         var relLower = (srcIcon.getAttribute('rel') || '').toLowerCase();
         if (relLower === 'icon') {
           var shortcutLink = link.cloneNode(true);
@@ -509,6 +483,7 @@
         }
       }
 
+      // 3. Force browser re-evaluation after paint/script settle
       setTimeout(function () {
         if (!document.head) return;
         for (var i = 0; i < created.length; i++) {
@@ -530,6 +505,7 @@
       var head = document.head || document.documentElement;
       if (!head) return;
 
+      // Title (aggressive)
       if (metadata.title) {
         document.title = metadata.title;
         var titleEls = head.querySelectorAll('title');
@@ -545,11 +521,14 @@
         }
       }
 
+      // Meta tags (case-insensitive key & value matching, replacing duplicates)
       var keyPriority = ['property', 'name', 'http-equiv', 'itemprop'];
       var existingMetas = Array.prototype.slice.call(head.querySelectorAll('meta'));
 
       for (var i = 0; i < metadata.metas.length; i++) {
         var sourceMeta = metadata.metas[i];
+
+        // Skip charset/viewport if already set cleanly, or replace if present
         var matchedKey = '';
         for (var kp = 0; kp < keyPriority.length; kp++) {
           if (sourceMeta.hasAttribute(keyPriority[kp])) {
@@ -606,8 +585,10 @@
         }
       }
 
+      // Favicons (aggressive)
       injectIconsAggressively(metadata.icons, true);
 
+      // Re-assert title & meta after deferred scripts finish
       setTimeout(function () {
         if (metadata.title && document.title !== metadata.title) {
           document.title = metadata.title;
@@ -657,15 +638,12 @@
       var loadedMetadata = readLoadedMetadata(data);
       var extracted = extractAndNeutralizeScripts(data);
       var outputHtml = extracted.html;
-      var isDrive = isGoogleDriveUrl(url);
+      var baseHref = getDirectoryBase(url);
 
-      if (!isDrive) {
-        var baseHref = getDirectoryBase(url);
-        if (/<head[^>]*>/i.test(outputHtml)) {
-          outputHtml = outputHtml.replace(/<head([^>]*)>/i, '<head$1><base href="' + baseHref + '">');
-        } else {
-          outputHtml = '<head><base href="' + baseHref + '"></head>' + outputHtml;
-        }
+      if (/<head[^>]*>/i.test(outputHtml)) {
+        outputHtml = outputHtml.replace(/<head([^>]*)>/i, '<head$1><base href="' + baseHref + '">');
+      } else {
+        outputHtml = '<head><base href="' + baseHref + '"></head>' + outputHtml;
       }
 
       setTimeout(function () {
@@ -681,7 +659,7 @@
     function runPreview(targetUrl) {
       clearError();
       if (!targetUrl) {
-        showError('Enter a GitHub, BitBucket, or Google Drive HTML URL first.');
+        showError('Enter a GitHub or BitBucket HTML URL first.');
         return;
       }
       if (targetUrl.indexOf(location.hostname) >= 0) {
@@ -705,7 +683,7 @@
       var raw = fileInput.value.trim();
       if (!raw) {
         clearError();
-        showError('Enter a GitHub, BitBucket, or Google Drive HTML URL first.');
+        showError('Enter a GitHub or BitBucket HTML URL first.');
         return;
       }
       location.href = '?' + encodeURIComponent(raw);
